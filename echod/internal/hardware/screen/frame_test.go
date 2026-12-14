@@ -13,6 +13,7 @@ import (
 // A frame lands on the panel as it is, row by row into a padded framebuffer, and only the canvas's
 // rectangle is drawn over it, at the place the canvas has it once turned.
 func TestAFrameIsCopiedAndTheControlsDrawnOverIt(t *testing.T) {
+	showScreenFixture(t)
 	d, dst := fake(960, 480, [4]uint{16, 8, 0, 24}) // BGRA, as the Show's panel is
 	if d.PixFmt() != "bgra" {
 		t.Fatalf("pixfmt %q", d.PixFmt())

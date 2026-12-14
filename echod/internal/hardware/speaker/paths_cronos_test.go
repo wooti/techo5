@@ -14,6 +14,9 @@ import (
 
 // The Show's curve is linear in dB: −45 dB at the first step, −24 dB at half, −6 dB at the top.
 func TestGainForStep(t *testing.T) {
+	board := layout.Board
+	layout.Board = "cronos"
+	t.Cleanup(func() { layout.Board = board })
 	cases := []struct {
 		out  Output
 		step int
@@ -210,6 +213,12 @@ func TestTheShowStartsWithAFullRing(t *testing.T) {
 // A workstation reads as a Show 5, so the board values have to be the Show 5's: its playback device,
 // the card at the pipeline's own rate, nothing trimmed, and its own start sequence.
 func TestTheShowsPlaybackIsUnchangedOffAthena(t *testing.T) {
+	if layout.X04G() {
+		if PlaybackDevice != 0 || hwRate != Rate || hwTrimDB != 0 {
+			t.Errorf("Mi Clock playback: device %d at %d Hz trimmed %v dB, want 0 at %d and 0", PlaybackDevice, hwRate, hwTrimDB, Rate)
+		}
+		return
+	}
 	// The 4.9 values, whatever kernel the host runs.
 	if d := cronosPlaybackDevice(false); d != 23 || hwRate != Rate || hwTrimDB != 0 {
 		t.Errorf("device %d at %d Hz trimmed %v dB, want 23 at %d and 0", d, hwRate, hwTrimDB, Rate)

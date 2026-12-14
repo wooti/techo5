@@ -8,6 +8,7 @@ import "testing"
 // reported portrait) shown half a turn round. The readings are the Show 8's own corners
 // (device_cronos_test.go).
 func TestAScreenTurnedOverTurnsItsCornersOver(t *testing.T) {
+	showTouchFixture(t)
 	defer func(w, h int, over bool) { Width, Height, turnedOver = w, h, over }(Width, Height, turnedOver)
 	Width, Height, turnedOver = 1280, 800, true
 

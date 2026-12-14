@@ -16,7 +16,6 @@ const (
 	// it is /usr/local/bin/techo5 under busybox init (tools/linux/rootfs); see layout.Dir.
 	AndroidDir = "/system/bin"
 	BinaryName = "techo5"
-	StateDir   = "/data/misc/techo5"
 
 	Service     = AndroidDir + "/" + BinaryName
 	ServiceName = "techo5"
@@ -54,20 +53,45 @@ var AnimationScripts = []string{}
 // numbers of their own and the playback reference on a second capture device (hardware/mic and
 // hardware/speaker ask Athena).
 var (
-	Board = showBoard(kernelCmdline(), gatingDir, deviceTreeCompatible())
-	Model = map[string]string{
+	Board = detectScreenBoard()
+	// The X04G retains Android's encrypted /data/misc without its fscrypt key.
+	StateDir = screenStateDir(Board)
+	Model    = map[string]string{
 		boardCronos:     "Echo Show 5 2nd gen (cronos)",
 		boardCheckers:   "Echo Show 5 1st gen (checkers)",
 		boardCrown:      "Echo Show 8 1st gen (crown)",
 		boardAthena:     "Echo Show 8 2nd gen (athena)",
 		boardSkylight:   "Skylight Calendar 15 (150-CAL)",
 		boardThinkSmart: "Lenovo ThinkSmart View (CD-18781Y)",
+		"x04g":          "Xiaomi Mi Smart Clock (X04G)",
 		boardSparrow:    "Lenovo Smart Clock (sparrow)",
 	}[Board]
 
 	// DefaultName is the fallback display name when a device has none recorded.
 	DefaultName = defaultName(Board)
 )
+
+func screenStateDir(board string) string {
+	if board == "x04g" {
+		return "/data/techo5-linux/state"
+	}
+	return "/data/misc/techo5"
+}
+
+// detectScreenBoard checks the Linux image marker as the X04G uses a generic
+// MediaTek device-tree compatible shared by other MT8167 devices.
+func detectScreenBoard() string {
+	if x04gBuild {
+		return "x04g"
+	}
+	conf, _ := os.ReadFile("/etc/techo5/device.conf")
+	for _, line := range strings.Split(string(conf), "\n") {
+		if strings.TrimSpace(line) == "T5_BOARD=x04g" {
+			return "x04g"
+		}
+	}
+	return showBoard(kernelCmdline(), gatingDir, deviceTreeCompatible())
+}
 
 const (
 	boardCronos     = "cronos"
@@ -117,6 +141,9 @@ func init() {
 // Skylight is whether this is the Skylight Calendar 15 (150-CAL): a 1920 by 1080 landscape screen,
 // no microphone, a speaker on the RK809's headphone outputs.
 func Skylight() bool { return Board == boardSkylight }
+
+// X04G is whether this is the Xiaomi Mi Smart Clock.
+func X04G() bool { return Board == "x04g" }
 
 // SoundCard is the id of the sound card the speaker and the microphones are on (as /proc/asound/cards
 // lists it), on a board whose codec is not card 0; empty on every Echo, whose one card is 0. Read by

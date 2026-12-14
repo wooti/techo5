@@ -859,6 +859,7 @@ func (c *pairedCapture) convert(out, mics, ref []byte) {
 	f := 0
 	width := c.k.bits() / 8
 	step := c.k.micChannels * width
+	boost := c.boost * softGain()
 	sample := func(b []byte) float32 {
 		if width == 2 {
 			return float32(int16(binary.LittleEndian.Uint16(b)))
@@ -868,7 +869,7 @@ func (c *pairedCapture) convert(out, mics, ref []byte) {
 	if c.micDec == nil { // the converter's own 16 kHz: a frame in is a frame out
 		for at := 0; at+step <= len(mics) && f < frames; at, f = at+step, f+1 {
 			for ch := range c.k.mics() {
-				y := sample(mics[at+width*ch:]) / c.k.micFull * c.boost
+				y := sample(mics[at+width*ch:]) / c.k.micFull * boost
 				putS24(out[f*frameBytes+3*ch:], y)
 				c.meter.mic[ch] += float64(y) * float64(y)
 				c.meter.micPeak[ch] = max(c.meter.micPeak[ch], abs32(y))
@@ -879,7 +880,7 @@ func (c *pairedCapture) convert(out, mics, ref []byte) {
 		var ready bool
 		for ch, d := range c.micDec {
 			x := sample(mics[at+width*ch:]) / c.k.micFull
-			y, ok := d.Push(x * c.boost)
+			y, ok := d.Push(x * boost)
 			if ok {
 				putS24(out[f*frameBytes+3*ch:], y)
 				c.meter.mic[ch] += float64(y) * float64(y)

@@ -121,6 +121,14 @@ func (noLED) Bright() (bool, error) { return true, nil }
 // for a board with neither a mute button nor a switch. Nil on every Show.
 var boardMute Mute
 
+// The Mi Smart Clock has no Echo privacy latch: its mute button reports KEY_MICMUTE, and the mute is
+// software.
+func init() {
+	if layout.Board == "x04g" {
+		boardMute = software{}
+	}
+}
+
 func platformMute() (Mute, error) {
 	if boardMute != nil {
 		return boardMute, nil

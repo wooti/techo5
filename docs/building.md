@@ -78,7 +78,7 @@ GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o ../bin/echod-arm ./cmd/e
 cd ..
 ```
 
-(Run `go test` on Linux, or in WSL on Windows: the daemon is Linux-only, and a few hardware packages only build there. The Dots, the Spot and the TECHO5 Panel have their own builds, so also run it with `-tags dot`, `-tags dot,donut`, `-tags spot` and `-tags panel`, as CI does; the Dot 5th and 4th gen's tags are below.) To try a daemon on a Show
+(Run `go test` on Linux, or in WSL on Windows: the daemon is Linux-only, and a few hardware packages only build there. The Dots, the Spot and the TECHO5 Panel have their own builds, so also run it with `-tags dot`, `-tags dot,donut`, `-tags spot` and `-tags panel`, as CI does. The Mi Smart Clock has its own build with `-tags x04g`. The Dot 5th and 4th gen's tags are below.) To try a daemon on a Show
 already running TECHO5: turn on its SSH switch in Home Assistant with a key sent through the
 `ssh_keys` action, copy the binary over, and bind it in place until the next reboot. The devices
 have no SFTP server, which `scp` uses by default since OpenSSH 9, so `-O` asks for the old way:

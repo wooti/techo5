@@ -1,3 +1,6 @@
+> [!WARNING]
+> This fork's Xiaomi Mi Smart Clock port is experimental and has been tested on one device. It is only for the global X04G version (`mico_x04g`), not the Chinese LX04. Installing replaces Android and can leave the clock unusable. Testers should read the [Mi Smart Clock installation guide](docs/install-x04g.md) before starting.
+
 <p align="center">
   <img src="logo/TECHO5_logo.png" alt="TECHO5" width="220">
 </p>

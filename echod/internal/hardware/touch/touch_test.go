@@ -124,6 +124,7 @@ func TestAShowHoldOnlyWhenAskedFor(t *testing.T) {
 // it. In follow mode a finger that moves is a Hold marked as moved, so a page that opens something on a
 // long press does not take a slide for one.
 func TestAFingerSaysWhereItLanded(t *testing.T) {
+	showTouchFixture(t)
 	defer func(w, h int) { Width, Height = w, h }(Width, Height)
 	abs := func(code uint16, v int32) input.Event { return input.Event{Type: input.EvAbs, Code: code, Value: v} }
 	syn := input.Event{Type: input.EvSyn, Code: synReport}

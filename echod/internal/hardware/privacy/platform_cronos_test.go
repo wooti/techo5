@@ -46,6 +46,9 @@ func onBoard(t *testing.T, board string) {
 // Show that seeded it true would keep handing on silence after the owner unmuted, with the hardware
 // saying the microphones are live.
 func TestSeedingDoesNothingOnABoardWhoseHardwareCuts(t *testing.T) {
+	mute := boardMute
+	boardMute = nil
+	defer func() { boardMute = mute }()
 	defer func(cut bool) { softwareCut.Store(cut) }(softwareCut.Load())
 	for _, board := range []string{"checkers", "crown"} {
 		onBoard(t, board)

@@ -45,7 +45,7 @@ const (
 // athena on TECHO5's mainline kernels has no such fault, and its pcmC0D1c is the microphones' capture
 // (an older tools/linux/athena kernel) or the echo reference (DL1_AWB_Record), so nothing is held
 // there. Nor on the Skylight, which has no MediaTek AFE.
-var DRAMHold = onSparrow("", onThinkSmart("", onSkylight("", onMainline("", cronosDRAMHold(layout.ShowMainline())))))
+var DRAMHold = onMiClock("", onSparrow("", onThinkSmart("", onSkylight("", onMainline("", cronosDRAMHold(layout.ShowMainline()))))))
 
 // startFull starts the stream only once the whole ring is written, at open and after every underrun.
 //
@@ -111,6 +111,9 @@ const startFull = true
 var initSequence = boardInit()
 
 func boardInit() []kctl {
+	if layout.Board == "x04g" {
+		return miClockRoutes
+	}
 	if layout.Sparrow() {
 		return sparrowOpen
 	}
@@ -202,15 +205,32 @@ var athenaMainlineRoutes = []kctl{
 	{name: "I2S1_CH2 DL1_CH2", level: 1},
 }
 
+// The X04G routes MultiMedia1 into the internal codec's voice line-out,
+// then enables the line-out amplifier, leaving the gain at its stock setting.
+var miClockRoutes = []kctl{
+	{name: "O03 I05 Switch", level: 1},
+	{name: "O04 I06 Switch", level: 1},
+	{name: "INT ADDA O03_O04 Switch", level: 1},
+	{name: "LINEOUT Mux", value: "VOICE_AMP"},
+	{name: "LINEOUT Ext Amp Switch", level: 1},
+}
+
 // openSequence is written before the playback device is opened: athena's mainline routes, and nothing
 // on any other Show.
-var openSequence = onSparrow(sparrowOpen, onThinkSmart(thinkSmartRoutes, onMainline(athenaMainlineRoutes, nil)))
+var openSequence = onMiClock(miClockRoutes, onSparrow(sparrowOpen, onThinkSmart(thinkSmartRoutes, onMainline(athenaMainlineRoutes, nil))))
 
 // PlaybackDevice is the playback PCM: the AFE's DL1 into the codec on the Show 5s and crown, and on
 // athena "I2S0DL1_PLayback", the AFE's DL1 into the TAS5805M (hw:0,7). On athena's mainline kernel
 // DL1 is the card's first front end, Playback_1 (hw:0,0). The Skylight's simple-audio-card has one
 // playback device, hw:0,0.
-var PlaybackDevice = onSparrow(4, onThinkSmart(0, onSkylight(0, onMainline(0, cronosPlaybackDevice(layout.ShowMainline())))))
+var PlaybackDevice = onMiClock(0, onSparrow(4, onThinkSmart(0, onSkylight(0, onMainline(0, cronosPlaybackDevice(layout.ShowMainline()))))))
+
+func onMiClock[T any](clock, other T) T {
+	if layout.Board == "x04g" {
+		return clock
+	}
+	return other
+}
 
 // hwRate is the rate the card runs at. Everything up to the card works at Rate; athena's amplifier
 // runs at 96 kHz, as Fire OS runs it (AFE.cfg: "Speakers SamplingRate" 48000, "SpeakerHw
@@ -243,7 +263,7 @@ var hwBits = onSparrow(32, Bits)
 // only while the microphones use it (echoref.InUse): athena on the mainline kernel, when the card's
 // own DL1_AWB_Record did not open (mic/athena.go), and both Echo Show 5s and the 1st gen Show 8, whose
 // loopback the canceller cannot use above the bass (mic/softref_cronos.go).
-var softRef = layout.AthenaMainline() || layout.Show5() || layout.Crown() || layout.ThinkSmart() || layout.Sparrow()
+var softRef = layout.AthenaMainline() || layout.Show5() || layout.Crown() || layout.ThinkSmart() || layout.Sparrow() || layout.X04G()
 
 // onMainline picks the value for athena on TECHO5's mainline kernel over any other.
 func onMainline[T any](mainline, other T) T {
@@ -445,11 +465,26 @@ var builtinMusicRows = map[string][VolumeSteps + 1]int{}
 // mute is the attenuation the curves use for step 0.
 const mute = -90
 
+// miClockSpeakerCurve is the Mi Smart Clock's speaker curve: volumeCurves' speaker curve 3 dB lower. Its
+// speaker stops getting louder near -6 dBFS (measured on a unit with a 1 kHz tone and its own microphone:
+// the output grew 4.2 dB for a 6 dB step from -12 to -6, then not at all from -3 to 0, with distortion
+// at 1.0% at -12, 6.5% at -6 and 19% at 0). Volume's top step plays full-scale audio at -9 dB, where the
+// distortion stays under about 2%, and the steps below keep the shape of the curve above.
+var miClockSpeakerCurve = [VolumeSteps + 1]float64{
+	-90, -48, -46.5, -45, -43.5, -42, -40.5, -39, -37.5, -36,
+	-34.5, -33, -31.5, -30, -28.5, -27, -25.8, -24.6, -23.4, -22.2,
+	-21, -19.8, -18.6, -17.4, -16.2, -15, -13.8, -12.6, -11.4, -10.2, -9,
+}
+
 // gainForStep converts a volume step to a linear gain using the output's curve.
 func gainForStep(out Output, step int) float32 {
 	curve, ok := volumeCurves[out]
 	if !ok {
 		curve = volumeCurves[OutputSpeaker]
+		out = OutputSpeaker
+	}
+	if layout.Board == "x04g" && out == OutputSpeaker {
+		curve = miClockSpeakerCurve
 	}
 	step = max(0, min(step, VolumeSteps))
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/video"
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
 )
 
 // notOnThisDevice is what the Echo Show 5 does not put up: it has no LED ring, so nothing that sets
@@ -26,6 +27,13 @@ var notOnThisDevice = append(append([]string(nil), ringOnly...), append(notOnPan
 // A panel's list goes without what notOnPanel names and has onlyOnPanel's besides.
 var deviceSpecific = append(slices.DeleteFunc([]string{"airplay", "airplay_sets_volume", "spotify_connect", "video", "dlna_video", "video_state", "video_title", "video_error", "clock_hold_gesture", "screen_night_alarm", "screen_microphone_off"},
 	func(id string) bool { return slices.Contains(notOnPanel, id) }), onlyOnPanel...)
+
+func init() {
+	if layout.X04G() {
+		notOnThisDevice = append(notOnThisDevice, "screen_night_alarm")
+		deviceSpecific = slices.DeleteFunc(deviceSpecific, func(id string) bool { return id == "screen_night_alarm" })
+	}
+}
 
 // The Show plays videos from Home Assistant: the actions an automation calls are there. A panel has no
 // video player (video.Here), and no actions for one.

@@ -780,3 +780,15 @@ echod (spoken prompts)
   The prompts a device with no screen says while it is set up (feature/improv/say) were spoken by
   Piper with its LJSpeech voice (rhasspy/piper-voices, en_US ljspeech), made from the LJ Speech
   Dataset, which is in the public domain; so are the prompts. tools/make-dot-prompts.py makes them.
+
+Xiaomi Mi Smart Clock (X04G), tools/linux/x04g
+  The port ships no Xiaomi or MediaTek files. tools/linux/x04g/extract-vendor.py reads the Wi-Fi and
+  Bluetooth kernel modules, the CONSYS firmware, the three WMT daemons and the Android runtime
+  libraries they run under out of the stock super partition of the unit's own backup, for the build
+  that goes back onto that unit; they stay Xiaomi's and MediaTek's and are never published.
+  The kernel in the boot image is the unit's own stock 4.14.141+ kernel, copied from its backup
+  unchanged (GPL-2.0-only; Xiaomi has not published its source for this model, which is why it is
+  never rebuilt). The Alpine packages in the image keep their own licenses.
+  The partition layout and the recovery combination were first documented by the postmarketOS
+  community (https://wiki.postmarketos.org/wiki/Xiaomi_Mi_Smart_Clock_(xiaomi-x04g)) and Nura's wiki
+  (https://wiki.nura.eco/wiki/Xiaomi_Mi_Smart_Clock_(xiaomi-x04g)).

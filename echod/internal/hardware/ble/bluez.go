@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/bluez"
 )
 
@@ -36,8 +37,12 @@ var (
 	bz     *bluezScanner
 )
 
-// Default is the scanner for this device: BlueZ's.
+// Default is the scanner for this device: BlueZ's, or on the Mi Smart Clock the raw HCI radio, whose
+// kernel has no Bluetooth core for BlueZ to sit on: the vendor driver's /dev/stpbt is the whole stack.
 func Default() Scanner {
+	if layout.X04G() {
+		return Get()
+	}
 	bzOnce.Do(func() { bz = &bluezScanner{} })
 	return bz
 }

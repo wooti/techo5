@@ -15,6 +15,7 @@ import (
 // comes is a swipe from then on: a swipe down from where it landed goes out as the notches it has
 // traveled, and its lift is no Release. A finger after it is followed again.
 func TestAFingerHandedBackIsASwipe(t *testing.T) {
+	showTouchFixture(t)
 	abs := func(code uint16, v int32) input.Event { return input.Event{Type: input.EvAbs, Code: code, Value: v} }
 	syn := input.Event{Type: input.EvSyn, Code: synReport}
 	rawW, rawH, toRaw := rawFrame()

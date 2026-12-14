@@ -12,6 +12,9 @@ func Skylight() bool { return false }
 // ThinkSmart is never true on a Dot, a Spot or a panel: the ThinkSmart View runs the Show build.
 func ThinkSmart() bool { return false }
 
+// X04G is never true on a Dot, a Spot or a panel: the Mi Smart Clock runs the Show build.
+func X04G() bool { return false }
+
 // SoundCard: every Dot, Spot and panel plays on card 0.
 func SoundCard() string { return "" }
 

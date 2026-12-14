@@ -44,7 +44,8 @@ while [ $n -lt 90 ] && ! ip -4 addr show wlan0 2>/dev/null | grep -q inet; do
 done
 sleep 1
 
-mkdir -p /data/misc/techo5/models
+[ -r /etc/techo5/device.conf ] && . /etc/techo5/device.conf
+(umask 077; mkdir -p "${T5_STATE_DIR:-/data/misc/techo5}/models")
 if [ -f $LOG ] && [ "$(stat -c %s $LOG 2>/dev/null || echo 0)" -gt 5000000 ]; then
 	mv -f $LOG $LOG.1
 fi

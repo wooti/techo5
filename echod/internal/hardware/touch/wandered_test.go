@@ -14,6 +14,7 @@ import (
 // at all, but says it has wandered while it is down; one still within a tap's reach has not, and with
 // no finger down nothing has.
 func TestAFingerSaysItWandered(t *testing.T) {
+	showTouchFixture(t)
 	abs := func(code uint16, v int32) input.Event { return input.Event{Type: input.EvAbs, Code: code, Value: v} }
 	syn := input.Event{Type: input.EvSyn, Code: synReport}
 	// The panel's raw Y is the screen's X, scaled down to it: twice tapMove raw is past it on screen.
