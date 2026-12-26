@@ -14,6 +14,7 @@ import (
 )
 
 func TestRepeatedContactsKeepUnchangedSlotCoordinates(t *testing.T) {
+	showTouchFixture(t)
 	var events []byte
 	event := func(typ, code uint16, value int32) {
 		long := strconv.IntSize / 8

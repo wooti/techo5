@@ -592,18 +592,26 @@ cmd_mkstore() {
 #    for them (resize_inode), so the kernel never has to change the layout (to meta_bg): the store
 #    stays the kind of filesystem Amazon's kernel already mounts. A partition too big for that is
 #    refused.
-#  - only where the store is the root (STORE=/): under a running slot the root is a read-only
-#    bind of the slot, and the kernel would refuse the grow anyway.
+#  - only where the store is the root (STORE=/) or a mount of its own (STORE=/store on the x04g):
+#    under a running slot the root is a read-only bind of the slot, and the kernel would refuse the
+#    grow anyway.
 #  - no feature is added; the features are compared before and after and a change is reported.
 # What is not covered: a power cut in the middle of the grow, on a filesystem with no journal. It
 # takes a second or two; the way back is the installer, or e2fsck from TWRP.
+# own_mount <dir>: whether <dir> is the root of its filesystem, as the store is on the x04g (mounted at
+# /store), and not a bind of one slot's folder, which the kernel would refuse to grow through. The
+# root a slot boot runs from is such a bind, so STORE=/ passes only where the store is the root itself.
+own_mount() {
+	[ "$1" = / ] && return 0
+	awk -v d="$1" '$5 == d && $4 == "/" { found = 1 } END { exit !found }' /proc/self/mountinfo
+}
 fs_field() { printf '%s\n' "$1" | sed -n "s/^$2:[[:space:]]*//p" | head -1; }
 
 cmd_grow() {
 	dev=$1
 	[ -b "$dev" ] || die "$dev is not a block device"
 	[ -e "$STORE/.techo5-store" ] || die "$STORE is not a store"
-	[ "$STORE" = / ] || die "grow runs where the store is the root: athena's /init at every boot, or the rescue shell (STORE=/ slotctl grow $dev)"
+	own_mount "$STORE" || die "grow runs where the store is the root or a mount of its own: athena's /init at every boot, the x04g's boot.sh, or the rescue shell (STORE=/ slotctl grow $dev)"
 	sectors=$(cat "/sys/class/block/${dev##*/}/size" 2>/dev/null)
 	[ -n "$sectors" ] && [ "$sectors" -gt 0 ] || die "cannot read the size of $dev"
 	info=$(dumpe2fs -h "$dev" 2>/dev/null) || die "cannot read the superblock on $dev"

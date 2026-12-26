@@ -92,8 +92,8 @@ class Cpio:
                     # bookkeeping, and an initramfs that is unpacked by the kernel rather than by apk
                     # has no use for them, so they are left out on purpose. Dropping .SIGN.* is not a
                     # signature check being skipped: nothing here ever verified one. The packages are
-                    # checked where they are fetched — tools/fetch-inputs.py matches each against the
-                    # checksum Alpine's index gives for it and against the package's own datahash —
+                    # checked where they are fetched: tools/fetch-inputs.py matches each against the
+                    # checksum Alpine's index gives for it and against the package's own datahash,
                     # so an --apk from somewhere else arrives with nothing vouching for it.
                     continue
                 # apk archives may repeat a directory the rootfs already has
@@ -123,7 +123,10 @@ def read_bootimg(path):
     if d[:8] != b"ANDROID!":
         sys.exit(f"{path}: not an Android boot image")
     ks, ka, rs, ra, ss, sa, tl, ps, hv = struct.unpack("<9I", d[8:44])
-    if hv != 0:
+    # Header v2 (the x04g stock image) keeps v0's layout through cmdline@64 and the checksum field at 576,
+    # checked byte for byte on its boot.raw.img, so only the version word differs and everything below
+    # works unchanged.
+    if hv not in (0, 2):
         sys.exit(f"{path}: header version {hv} not supported")
     pg = lambda n: ((n + ps - 1) // ps) * ps
     hdr = bytearray(d[:ps])
@@ -132,7 +135,42 @@ def read_bootimg(path):
     return hdr, kernel, ramdisk, ps
 
 
-def write_bootimg(hdr, kernel, ramdisk, ps, out, cmdline_append=None):
+def dtb_block(path, ps):
+    """The standalone DTB block of a boot image, or b"".
+
+    The x04g stock image carries its DTB twice: appended inside the kernel
+    blob, and as a standalone block after the ramdisk that the v2 header's
+    dtb_size/dtb_addr point at (a 64-byte wrapper around the same DTB; the
+    block's inner DTB is byte-identical to the appended one). A repack that
+    drops the block leaves the bootloader looking at something other than the
+    stock layout, so the block is carried through unchanged."""
+    d = open(path, "rb").read()
+    if d[:8] != b"ANDROID!":
+        sys.exit(f"{path}: not an Android boot image")
+    ks, ka, rs, ra, ss, sa, tl, ps2, hv = struct.unpack("<9I", d[8:44])
+    if ps2 != ps:
+        sys.exit(f"{path}: page size {ps2} != {ps}")
+    # The v1/v2 fields sit after v0's extra_cmdline (which ends at 1632);
+    # the image's own header_size field (1660 for v2) confirms the layout.
+    rec_sz = dtb_sz = 0
+    if hv == 1:
+        rec_sz, = struct.unpack_from("<I", d, 1632)
+    elif hv == 2:
+        rec_sz, = struct.unpack_from("<I", d, 1632)
+        dtb_sz, = struct.unpack_from("<I", d, 1648)
+    elif hv != 0:
+        sys.exit(f"{path}: header version {hv} not supported")
+    pg = lambda n: ((n + ps - 1) // ps) * ps
+    # Block order the way magiskboot walks it: kernel, ramdisk, second, extra
+    # (never present in v0-v2), recovery dtbo, dtb.
+    off = ps + pg(ks) + pg(rs) + pg(ss) + pg(rec_sz)
+    blk = d[off : off + dtb_sz]
+    if dtb_sz and len(blk) != dtb_sz:
+        sys.exit(f"{path}: its DTB block runs past the end of the image")
+    return blk
+
+
+def write_bootimg(hdr, kernel, ramdisk, ps, out, cmdline_append=None, keep_id=False, tail=b""):
     pg = lambda n: ((n + ps - 1) // ps) * ps
     struct.pack_into("<I", hdr, 8, len(kernel))
     struct.pack_into("<I", hdr, 16, len(ramdisk))
@@ -145,12 +183,18 @@ def write_bootimg(hdr, kernel, ramdisk, ps, out, cmdline_append=None):
         hdr[64:576] = cmd + b"\0" * (512 - len(cmd))
     # id: SHA1 over kernel, ramdisk, second and (empty) dtb, each followed by its size,
     # the way mkbootimg fills it. The stock images carry it; keep it valid.
-    h = hashlib.sha1()
-    for blob in (kernel, ramdisk, b"", b""):
-        h.update(blob)
-        h.update(struct.pack("<I", len(blob)))
-    hdr[576 : 576 + 32] = h.digest() + b"\0" * 12
-    img = bytes(hdr) + kernel + b"\0" * (pg(len(kernel)) - len(kernel)) + ramdisk + b"\0" * (pg(len(ramdisk)) - len(ramdisk))
+    # --keep-id leaves the source image's own field alone: the x04g stock value
+    # does not match this formula (nor any simple variant), and nothing on that unit verifies the field
+    # (vbmeta is inert, LK unlocked).
+    if not keep_id:
+        h = hashlib.sha1()
+        for blob in (kernel, ramdisk, b"", b""):
+            h.update(blob)
+            h.update(struct.pack("<I", len(blob)))
+        hdr[576 : 576 + 32] = h.digest() + b"\0" * 12
+    img = (bytes(hdr) + kernel + b"\0" * (pg(len(kernel)) - len(kernel))
+           + ramdisk + b"\0" * (pg(len(ramdisk)) - len(ramdisk))
+           + tail + b"\0" * (pg(len(tail)) - len(tail)))
     open(out, "wb").write(img)
     return len(img)
 
@@ -190,6 +234,11 @@ def main():
     ap.add_argument("--cmdline-append", default=None)
     ap.add_argument("--ramdisk-addr", type=lambda v: int(v, 0), default=None,
                     help="override the ramdisk load address in the header (e.g. 0x43400000)")
+    ap.add_argument("--keep-id", action="store_true",
+                    help="leave the header's checksum field at 576 as the source image has it")
+    ap.add_argument("--dtb-block-from", default=None, metavar="BOOT.img",
+                    help="append this boot image's standalone DTB block after the ramdisk "
+                         "(the x04g stock image carries the DTB as a block the header points at)")
     ap.add_argument("--max-size", type=int, default=16 * 1024 * 1024)
     ap.add_argument("--compress", choices=["gzip", "xz"], default="gzip",
                     help="initramfs compression (the LineageOS kernel accepts gzip, lzma, xz and lz4)")
@@ -206,7 +255,7 @@ def main():
             kernel = open(a.kernel, "rb").read()
         if a.ramdisk_addr is not None:
             struct.pack_into("<I", hdr, 20, a.ramdisk_addr)
-        size = write_bootimg(hdr, kernel, rd, ps, a.output, a.cmdline_append)
+        size = write_bootimg(hdr, kernel, rd, ps, a.output, a.cmdline_append, a.keep_id)
         print(f"ramdisk from file: {len(rd)} bytes; image: {size} bytes")
         return
 
@@ -268,7 +317,11 @@ def main():
         kernel = open(a.kernel, "rb").read()
     if a.ramdisk_addr is not None:
         struct.pack_into("<I", hdr, 20, a.ramdisk_addr)
-    size = write_bootimg(hdr, kernel, rd, ps, a.output, a.cmdline_append)
+    tail = b""
+    if a.dtb_block_from:
+        tail = dtb_block(a.dtb_block_from, ps)
+        print(f"dtb block: {len(tail)} bytes from {a.dtb_block_from}")
+    size = write_bootimg(hdr, kernel, rd, ps, a.output, a.cmdline_append, a.keep_id, tail)
     print(f"initramfs: {len(names)} entries, {len(raw)} bytes raw, {len(rd)} bytes {a.compress}")
     print(f"kernel: {len(kernel)} bytes; image: {size} bytes ({size / a.max_size:.0%} of {a.max_size})")
     if size > a.max_size:

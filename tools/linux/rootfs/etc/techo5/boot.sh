@@ -28,8 +28,28 @@ BT_MODULE=/vendor/lib/modules/mt76x8_bt.ko
 WIFI_SDIO_HOST=
 [ "$(uname -r | cut -d. -f1)" -ge 6 ] 2>/dev/null && WIFI_SDIO_HOST=/sys/bus/platform/drivers/mtk-msdc/11250000.mmc
 [ -r /etc/techo5/device.conf ] && . /etc/techo5/device.conf
+T5_STATE_DIR=${T5_STATE_DIR:-/data/misc/techo5}
 export T5_PRODUCT
 . /lib/techo5-lib.sh
+
+# The hardware watchdog, on units whose own firmware leaves it running: Android's watchdogd
+# kicked /dev/watchdog every 10 s on the stock system, and nothing does here: echod feeds
+# the watchdog only on the MT8163 screens (echod/internal/cli/echod/run.go), and the
+# initramfs's feeder dies at the switch_root. init-x04g's loop, verbatim: a write is a
+# keepalive on both the external WDT and the kernel's MediaTek one, and the loop is
+# harmless when neither is running. Only boards whose device.conf sets WATCHDOG_FEED (x04g);
+# the others keep the kernel or firmware feeding it, as before.
+if [ -n "${WATCHDOG_FEED:-}" ]; then
+	(
+		while true; do
+			for w in /dev/watchdog /dev/watchdog0; do
+				[ -e "$w" ] && echo 1 > "$w" 2>/dev/null
+			done
+			sleep 5
+		done
+	) &
+	log "watchdog feeder started"
+fi
 
 # --- Mounts the initramfs normally provides, for a boot that did not come through it.
 mountpoint -q /proc || mount -t proc proc /proc
@@ -113,13 +133,14 @@ mountpoint -q /store || { [ -b "$STORE_DEV" ] && mount -t ext4 -o ro,noatime $ST
 # 0755, and the logs in it root's alone (techo5-lib.sh, t5_private_logs): a tmpfs without a mode is 1777.
 mount -t tmpfs -o mode=0755 tmpfs /var/log
 mount -t tmpfs -o size=16m,mode=1777 tmpfs /var/tmp
-mkdir -p /run/lock /run/techo5 $LOGDIR /data/misc/techo5/models
+mkdir -p /run/lock /run/techo5 $LOGDIR
+(umask 077; mkdir -p "$T5_STATE_DIR/models")
 # The daemon's state (the Home Assistant key and token, the Wi-Fi's password, the SSH host keys) and the
 # logs are root's alone, as on the Dot: users other than root run here (feature/addons), and a file
 # made 0644 in a folder others can get through is theirs to read. The add-ons live apart, in
 # /data/techo5-addons, so their users need nothing in these. /run/techo5 is root's scratch folder too
 # (techo5-lib.sh, t5_tmp).
-chmod 700 $LOGDIR /data/misc/techo5 /run/techo5 2>/dev/null
+chmod 700 $LOGDIR "$T5_STATE_DIR" /run/techo5 2>/dev/null
 chmod 600 $LOGDIR/*.log $LOGDIR/*.log.1 $LOGDIR/techo5.log* 2>/dev/null
 # The 1st gen Show 5 on 6.18, for the first start of a system on a unit: while $LOGDIR/hold-until-lifted
 # exists, every start holds the daemon (techo5-run waits while /run/techo5/hold exists), so the speaker can
@@ -140,13 +161,13 @@ fi
 [ -e /run/hosts ] || printf '127.0.0.1\tlocalhost localhost.localdomain\n::1\t\tlocalhost localhost.localdomain\n' > /run/hosts
 # The clock's zone lives on userdata (echod sets it from Home Assistant); a unit without one starts
 # on the image's default.
-if [ ! -e /data/misc/techo5/timezone ] || [ ! -e /data/misc/techo5/localtime ]; then
+if [ ! -e "$T5_STATE_DIR/timezone" ] || [ ! -e "$T5_STATE_DIR/localtime" ]; then
 	zone=$(cat /etc/techo5/default-timezone 2>/dev/null || echo UTC)
 	[ -e "/usr/share/zoneinfo/$zone" ] || zone=UTC
-	ln -sfn "/usr/share/zoneinfo/$zone" /data/misc/techo5/localtime
-	echo "$zone" > /data/misc/techo5/timezone
+	ln -sfn "/usr/share/zoneinfo/$zone" "$T5_STATE_DIR/localtime"
+	echo "$zone" > "$T5_STATE_DIR/timezone"
 fi
-mkdir -p -m 700 /data/misc/techo5/ssh
+mkdir -p -m 700 "$T5_STATE_DIR/ssh"
 # Why this boot happened, for Last boot reason (feature/diag). A restart on purpose leaves its reason
 # in restart-reason (shutdown.sh for any reboot through init, the daemon for its own, and the restarts
 # below); a kernel that panicked leaves a dmesg record in pstore (a console record is there after every
@@ -215,7 +236,7 @@ copy_image_models() {
 		log "wake word models: $n files added from the image"
 	fi
 }
-copy_image_models /usr/share/techo5/models /data/misc/techo5/models
+copy_image_models /usr/share/techo5/models "$T5_STATE_DIR/models"
 : > /run/boot.log
 
 echo /sbin/mdev > /proc/sys/kernel/hotplug
@@ -355,6 +376,14 @@ for m in ${WIFI_PRE_MODULES:-}; do
 	n=$(basename "$m" .ko | tr - _)
 	grep -q "^$n " /proc/modules || insmod "$m" 2>"$(t5_tmp)/insmod.err" || log "wifi: insmod $m failed: $(cat "$(t5_tmp)/insmod.err")"
 done
+# A board whose radio needs a vendor bring-up beyond loading modules (device.conf:
+# WIFI_BRINGUP): the x04g's CONSYS co-processor needs the unit's own WMT daemons run
+# between the module loads and an explicit chip power-on before wlan0 appears; the
+# script owns that sequence up to a present, up wlan0, and t5_wifi_up then runs the
+# supplicant over it. Best effort: a failure is logged and t5_wifi_up carries on.
+if [ -n "${WIFI_BRINGUP:-}" ] && [ -x "$WIFI_BRINGUP" ]; then
+	"$WIFI_BRINGUP" up || log "wifi: bring-up $WIFI_BRINGUP failed; t5_wifi_up carries on"
+fi
 # The Wi-Fi driver's own settings (WIFI_DRIVER_CONF, device.conf: the Echo Spot): its line in config.txt
 # beside its NVRAM in the vendor tree, which Broadcom's bcmdhd reads as it loads. The Spot's is
 # disable_proptx=1: without it the driver turns its packet flow control on whenever an access point is
@@ -411,6 +440,7 @@ if [ -n "$IP" ] || t5_ipv6_only wlan0; then
 fi
 
 # --- Bluetooth (only on a kernel that has it; see t5_bt_up).
+[ -n "${BT_RAW_MODULE:-}" ] && t5_bt_raw "$BT_RAW_MODULE"
 t5_bt_up "$BT_MODULE" /var/log
 
 # --- Busy: what a reboot would cut off. The daemon says so in /run/techo5/busy (echod feature/busy): an
@@ -570,6 +600,9 @@ done
 # to the store too, so the next update goes into the slot that failed rather than
 # being refused as the running root (slotctl follow).
 t5_ab_slot >/dev/null && slotctl follow >> /run/boot.log 2>&1
+# A store flashed smaller than its partition (STORE_GROW=1, device.conf: the x04g's fits one fastboot
+# transfer) is grown to fill it, once, so that the other slot has room for an update.
+[ "${STORE_GROW:-}" = 1 ] && STORE=/store slotctl grow "$STORE_DEV" >> /run/boot.log 2>&1
 #
 # With the boot layer (techo5-lib.sh, t5_ab_slot) the slot it booted is also on
 # trial while its A/B record has not marked it successful, and the boot layer,

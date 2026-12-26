@@ -22,6 +22,9 @@ func fakeIdme(name, val string) []byte {
 }
 
 func TestIdmeFallbackOnMainlineCronos(t *testing.T) {
+	if X04G() {
+		t.Skip("the Mi Smart Clock has no idme: x04g.go answers for it")
+	}
 	img := filepath.Join(t.TempDir(), "boot1")
 	if err := os.WriteFile(img, fakeIdme("serial", "TESTSERIAL0001"), 0o644); err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import "testing"
 // A quarter turn the wrong way does not break the screen, it mirrors it, which is the sort of thing
 // nobody notices until the volume slider runs backwards — so the corners are written down here.
 func TestTheShow8CornersLandWhereTheyWereTouched(t *testing.T) {
+	showTouchFixture(t)
 	defer func(w, h int) { Width, Height = w, h }(Width, Height)
 	Width, Height = 1280, 800
 
@@ -39,6 +40,7 @@ func TestTheShow8CornersLandWhereTheyWereTouched(t *testing.T) {
 // The Show 5 keeps the mapping it had. Its panel is 480 by 960 behind a 960 by 480 screen, and the
 // same corners have to come out in the same places.
 func TestTheShow5KeepsItsCorners(t *testing.T) {
+	showTouchFixture(t)
 	defer func(w, h int) { Width, Height = w, h }(Width, Height)
 	Width, Height = 960, 480
 
@@ -153,6 +155,7 @@ func rawFrame() (rawW, rawH int, toRaw func(x, y int) (int, int)) {
 
 // Issue #113 on both Shows, each at its own size and notch.
 func TestShowSwipeDirections(t *testing.T) {
+	showTouchFixture(t)
 	defer func(w, h, n, m int) { Width, Height, notch, tapMove = w, h, n, m }(Width, Height, notch, tapMove)
 	for _, c := range []struct {
 		name                 string

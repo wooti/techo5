@@ -2,6 +2,8 @@
 
 package buttons
 
+import "github.com/HuskerMinion/techo5/echod/internal/layout"
+
 // longHoldAfter is zero: the Show's screen is where pairing and everything else is asked for.
 const longHoldAfter = 0
 
@@ -13,11 +15,14 @@ const longHoldAfter = 0
 // mute button in gpio-keys as KEY_MICMUTE (248), so nothing on the system takes it for a power key.
 // None of the Shows on Amazon's kernels reports 248. The latch still moves in hardware there, so the
 // mute feature follows it, through the latch's own switch as well (privacy, platform_athena.go).
-var codes = map[uint16]Name{
-	114: VolumeDown,
-	115: VolumeUp,
-	116: Mute,
-	248: Mute,
+var codes = screenButtonCodes(layout.Board)
+
+func screenButtonCodes(board string) map[uint16]Name {
+	c := map[uint16]Name{114: VolumeDown, 115: VolumeUp, 116: Mute, 248: Mute}
+	if board == "x04g" {
+		delete(c, 116)
+	}
+	return c
 }
 
 // notButtons are input devices that are not buttons, by name, though they declare key codes. The Show
@@ -36,4 +41,14 @@ var codes = map[uint16]Name{
 //
 // The Lenovo Smart Clock's touchscreen (mtk-tpd) is left to the touch package the same way; its buttons
 // are read off its pins (sparrow.go).
-var notButtons = map[string]bool{"fts_ts": true, "mtk-pmic-keys": true, "rk805 pwrkey": true, "mtk-tpd": true}
+var notButtons = screenNotButtons(layout.Board)
+
+// On the Mi Smart Clock the PMIC reports Volume Down and the mic mute and the keypad reports the other
+// volume key, so the PMIC is a button source here; KEY_POWER is not the mute as it is on an Echo.
+func screenNotButtons(board string) map[string]bool {
+	devices := map[string]bool{"fts_ts": true, "mtk-pmic-keys": true, "rk805 pwrkey": true, "mtk-tpd": true}
+	if board == "x04g" {
+		delete(devices, "mtk-pmic-keys")
+	}
+	return devices
+}

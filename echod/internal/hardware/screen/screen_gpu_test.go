@@ -56,6 +56,7 @@ func helperPid(t *testing.T, line string) int {
 // same canvas on the framebuffer from that frame on, keeps its frame layout, and takes the GPU back
 // after the wait.
 func TestGPUFallBackAndBack(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "4x8", DieAt: 2})
 	if d.gpu == nil || !DrawnByGPU() {
 		t.Fatal("not drawn by the GPU")
@@ -120,6 +121,7 @@ func TestGPUFallBackAndBack(t *testing.T) {
 // back at once, and when the wait to try the GPU again is over; not while the GPU draws, nor within the
 // wait.
 func TestGPUWants(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	if err := d.Present(); err != nil {
 		t.Fatal(err)
@@ -160,6 +162,7 @@ func TestGPUWants(t *testing.T) {
 // Yielding the panel to an add-on waits for a frame given the GPU ahead before the helper is stopped, as
 // Close does: a helper stopped with its job still running can crash kbase.
 func TestGPUYieldWaitsForTheFrameAhead(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	oldSys, oldDev, oldGrant := panelSysRoot, panelDevRoot, grantNode
 	t.Cleanup(func() { panelSysRoot, panelDevRoot, grantNode = oldSys, oldDev, oldGrant; gpu.SetYielded(false) })
@@ -182,6 +185,7 @@ func TestGPUYieldWaitsForTheFrameAhead(t *testing.T) {
 // A frame presented after one given ahead waited for it, so Settle has nothing left to wait for and
 // asks the helper for no sync.
 func TestGPUSettleAfterAFrameThatWaited(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	if err := d.Present(); err != nil {
 		t.Fatal(err)
@@ -228,6 +232,7 @@ func TestPageAt(t *testing.T) {
 
 // A failure soon after coming back doubles the wait.
 func TestGPURetryBacksOff(t *testing.T) {
+	showScreenFixture(t)
 	d, _ := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	d.leaveGPU(errTest)
 	if d.gpuPath.wait != gpuRetryFirst {
@@ -255,6 +260,7 @@ var errTest = os.ErrDeadlineExceeded
 
 // A panel mode the GPU cannot match: its helper is stopped at once and not tried again.
 func TestGPUPanelMismatch(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "5x5"})
 	if d.gpu != nil || DrawnByGPU() {
 		t.Fatal("on the GPU with a panel mode that differs")
@@ -276,6 +282,7 @@ func TestGPUPanelMismatch(t *testing.T) {
 // A skin's row filter reaches the panel through the GPU too: the helper is given the filtered rows,
 // and the canvas keeps what was drawn.
 func TestGPUFilter(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	canvas := d.Canvas()
 	canvas.Pix[0] = 10
@@ -304,6 +311,7 @@ func TestGPUFilter(t *testing.T) {
 // back to the identity (the helper's --reset-color) before the cores draw it with the tint, so it is
 // not shown twice.
 func TestGPUFallbackResetsTheTint(t *testing.T) {
+	showScreenFixture(t)
 	d, log := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	warm := Tint{1, 0.8, 0.6}
 	d.SetTint(warm)
@@ -322,6 +330,7 @@ func TestGPUFallbackResetsTheTint(t *testing.T) {
 // A frame given to the helper ahead that then fails is told to the screen, never lost: at the Settle
 // that waits for it, which takes the screen to the cores, or at the next Present, which the cores draw.
 func TestGPUFrameAheadFails(t *testing.T) {
+	showScreenFixture(t)
 	t.Run("settle", func(t *testing.T) {
 		d, log := gpuDevice(t, gputest.Config{Panel: "4x8", Late: syscall.EIO})
 		if err := d.Present(); err != nil {
@@ -364,6 +373,9 @@ func TestGPUFrameAheadFails(t *testing.T) {
 // SetTint on the display loop racing with SuspendForVideo / ResumeFromVideo on another goroutine
 // must neither data-race nor nil-dereference d.gpu.
 func TestSetTintConcurrentWithVideoResume(t *testing.T) {
+	if halfTurn {
+		t.Skip("the GPU never draws a panel mounted half a turn round")
+	}
 	d, _ := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	oldGrant, oldRestore := grantNode, restoreNode
 	grantNode = func(string, uint32) (savedNode, bool) { return savedNode{}, false }

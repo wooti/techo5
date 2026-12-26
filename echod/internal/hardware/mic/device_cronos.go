@@ -108,6 +108,8 @@ var adcs = func() []string {
 	switch {
 	case layout.Athena(), layout.Skylight(), layout.ThinkSmart(), layout.Sparrow(), layout.Ivy():
 		return nil
+	case layout.Board == "x04g":
+		return nil
 	case layout.Crown():
 		return []string{"A", "B"}
 	}
@@ -142,9 +144,13 @@ func openDevice() (capture, error) {
 // boardKernel says how its microphones and reference are read.
 func paired() bool { return layout.Athena() || boardKernel != nil }
 
-// setBoardGain sets athena's analog gain (athenaGain), and is false anywhere else, where the
-// converters' PGA controls carry it.
+// setBoardGain sets athena's analog gain (athenaGain) or the Mi Smart Clock's software gain
+// (setSoftGain), and is false anywhere else, where the converters' PGA controls carry it.
 func setBoardGain(m *alsa.Mixer, db int) bool {
+	if layout.X04G() {
+		setSoftGain(db)
+		return true
+	}
 	if !layout.Athena() {
 		return false
 	}

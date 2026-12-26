@@ -531,14 +531,27 @@ func (d *Device) rotateRows(img *image.RGBA, dst, shadow []byte, rows [][]byte, 
 			}
 		}
 		for k := 0; k < n; k++ {
-			at := (x0 + k) * d.line
+			py := x0 + k
 			row := rows[k][:rowBytes]
+			if halfTurn {
+				py = d.panelH - 1 - py
+				reversePixels(row)
+			}
+			at := py * d.line
 			if !whole && bytes.Equal(row, shadow[at:at+rowBytes]) {
 				continue
 			}
 			copy(shadow[at:at+rowBytes], row)
 			copy(dst[at:at+rowBytes], row)
 		}
+	}
+}
+
+// reversePixels reverses a row without changing the byte order within its pixels.
+func reversePixels(row []byte) {
+	pix := words(row)
+	for i, j := 0, len(pix)-1; i < j; i, j = i+1, j-1 {
+		pix[i], pix[j] = pix[j], pix[i]
 	}
 }
 

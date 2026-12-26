@@ -1,0 +1,323 @@
+#!/bin/busybox.static sh
+# TECHO5 initramfs init for the Xiaomi Mi Smart Clock (X04G).
+#
+# Runs as PID 1 from the initramfs in the boot partition (mmcblk0p7). It mounts the techo5 store on
+# super (p24) and userdata (p26) and hands over to the active slot (slotctl next). When there is no
+# store, or the store has no slot to boot, it stays up as a rescue environment: shells on the UART and
+# the USB serial gadget, Wi-Fi from the credentials Android had saved, dropbear with keys only, and a
+# boot log on /data.
+#
+# What differs from the cronos init (tools/linux/init):
+#   - Partitions: boot p7, super p24 (the store), userdata p26. The stock kernel has no devtmpfs, so
+#     /dev is a tmpfs this script fills with mdev, plus the by-name symlinks slotctl names partitions by.
+#   - No misc breadcrumbs: MediaTek's misc (para, p9) belongs to the bootloader. The boot log goes to
+#     /data and the kernel log; pstore keeps the kernel log across a reboot.
+#   - Userdata is Android's f2fs, not ext4. It is mounted read-write so the boot log and the Wi-Fi
+#     credential copy land there, with /tmp as the fallback when it will not mount.
+#   - Wi-Fi is the vendor WMT gen2 tree, loaded in the order the unit's own init scripts load them:
+#     wmt_drv, wmt_chrdev_wifi, wlan_drv_gen2, with firmware from /vendor/firmware and
+#     firmware_class.path pointed at it. bt_drv is not loaded here: the rescue has no use for
+#     Bluetooth, and the daemon's boot script loads it later.
+#   - The external watchdog: Android's watchdogd kicks /dev/watchdog every 10 s on this unit. If the
+#     bootloader left it running and nothing here fed it, the unit would reset in a loop, so a feeder
+#     pokes both watchdog devices. It does nothing when neither is running.
+#
+# The interpreter is the static busybox, so PID 1 does not depend on the dynamic loader. Everything is
+# logged to the kernel log and, once /data is mounted, to its boot log.
+
+BB=/bin/busybox.static
+STORE_DEV=/dev/mmcblk0p24    # super: the techo5 store
+DATA_DEV=/dev/mmcblk0p26     # userdata: /data, with the boot log, Wi-Fi config and daemon state
+STAY_MINUTES=${STAY_MINUTES:-15}
+
+exec > /dev/kmsg 2>&1
+LOGFILE=
+log() {
+	echo "techo5-x04g: $*" > /dev/kmsg
+	if [ -n "$LOGFILE" ]; then
+		echo "$(cut -d. -f1 /proc/uptime) $*" >> "$LOGFILE"
+	fi
+}
+log "init started, kernel $($BB uname -r) $($BB uname -m)"
+
+$BB mount -t proc proc /proc
+$BB mount -t sysfs sysfs /sys
+
+$BB mount -t tmpfs -o mode=0755 tmpfs /dev
+$BB mkdir -p /dev/pts /dev/graphics /dev/block/by-name /run /tmp /store /data /newroot
+$BB mount -t devpts devpts /dev/pts
+# 0755, not the 1777 a tmpfs gets without a mode: root's scripts and the daemon use fixed names in
+# /run (as on cronos).
+$BB mount -t tmpfs -o mode=0755 tmpfs /run
+$BB mount -t tmpfs tmpfs /tmp
+$BB mdev -s
+# The by-name map: mdev makes the mmcblk0pN nodes from sysfs, and the symlinks are this script's,
+# as there is no ueventd here.
+for p in 1:proinfo 2:nvram 3:persist 4:seccfg 5:lk 6:lk2 7:boot 8:recovery \
+	 9:para 10:logo 11:dtbo 12:expdb 13:frp 14:tee1 15:tee2 16:kb 17:dkb \
+	 18:md_udc 19:metadata 20:nvdata 21:vbmeta 22:vbmeta_system \
+	 23:vbmeta_vendor 24:super 25:cache 26:userdata; do
+	[ -e /dev/mmcblk0p${p%%:*} ] && $BB ln -sf /dev/mmcblk0p${p%%:*} /dev/block/by-name/${p#*:}
+done
+[ -e /dev/fb0 ] && $BB ln -sf /dev/fb0 /dev/graphics/fb0
+echo 7 4 1 7 > /proc/sys/kernel/printk
+log "dev populated: $($BB ls /dev | $BB wc -l) nodes, fb0=$([ -e /dev/fb0 ] && echo yes || echo no)"
+
+# The watchdog feeder: /dev/watchdog is the external WDT Android's watchdogd
+# kicks every 10 s; /dev/watchdog0 the kernel's MediaTek WDT. A write is a
+# keepalive on both; the loop is harmless when a device is not running.
+if [ -e /dev/watchdog ] || [ -e /dev/watchdog0 ]; then
+	(
+		while true; do
+			for w in /dev/watchdog /dev/watchdog0; do
+				[ -e "$w" ] && echo 1 > "$w" 2>/dev/null
+			done
+			sleep 5
+		done
+	) &
+	log "watchdog feeder started"
+fi
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+T5_PRODUCT="Mi Smart Clock Linux"
+. /lib/techo5-lib.sh
+
+# --- Userdata: the boot log, the Wi-Fi credential copy and the daemon's state.
+# Android's userdata is f2fs. Its /data/misc is encrypted, but the rest mounts as it is. It is mounted
+# read-write so the log lands there, and in /tmp when it will not mount.
+DATA_STATE=none
+if mount -t f2fs -o noatime $DATA_DEV /data 2>/dev/null; then
+	DATA_STATE=rw
+	if mkdir -p /data/techo5-linux 2>/dev/null; then
+		LOGDIR=/data/techo5-linux
+	else
+		LOGDIR=/tmp
+	fi
+elif mount -t f2fs -o ro,noatime $DATA_DEV /data 2>/dev/null; then
+	DATA_STATE=ro
+	LOGDIR=/tmp
+else
+	LOGDIR=/tmp
+fi
+LOGFILE=$LOGDIR/boot.log
+: > "$LOGFILE"
+if [ "$LOGDIR" = /data/techo5-linux ]; then
+	log "userdata mounted (f2fs); boot log in $LOGFILE"
+elif [ "$DATA_STATE" != none ]; then
+	log "userdata mounted ($DATA_STATE) but unusable for the log; boot log in /tmp"
+else
+	log "userdata would not mount; boot log in /tmp"
+fi
+
+# --- super: the techo5 store. When it is not one (Android's own super is not a plain filesystem),
+# the mount fails and the initramfs stays up as the rescue.
+MODE=none
+if mount -t ext4 -o ro,noatime $STORE_DEV /store 2>/dev/null; then
+	if [ -e /store/.techo5-store ]; then
+		MODE=store
+	else
+		umount /store
+	fi
+fi
+[ $MODE = store ] && log "store mounted: active=$(cat /store/active 2>/dev/null) a=$(cat /store/slots/a.state 2>/dev/null) b=$(cat /store/slots/b.state 2>/dev/null)"
+
+boot_slot() {
+	root=/store/slots/$1
+	[ -x $root/sbin/init ] || [ -L $root/sbin/init ] || { log "slot $1 has no /sbin/init"; return 1; }
+	mount --bind $root /newroot || { log "bind mount of slot $1 failed"; return 1; }
+	mkdir -p /run/techo5
+	echo $1 > /run/techo5/slot
+	sync
+	# The store stays read-only under the running system; the root shares the flag.
+	mount -o remount,ro /store 2>/dev/null || log "store remount ro failed"
+	log "switching root to slot $1 ($(cat $root/etc/techo5-release 2>/dev/null))"
+	# Nothing from the initramfs may keep running: its files are about to go.
+	kill -9 -1 2>/dev/null
+	for m in store data run tmp dev sys proc; do
+		mkdir -p /newroot/$m
+		mount --move /$m /newroot/$m || log "moving /$m failed"
+	done
+	exec $BB switch_root /newroot /sbin/init
+	log "switch_root failed"
+	return 1
+}
+
+if [ $MODE = store ]; then
+	if [ -e /store/rescue ]; then
+		rm -f /store/rescue; sync
+		log "rescue marker found: staying in the initramfs this boot"
+	elif [ -x /usr/local/sbin/slotctl ]; then
+		if slot=$(STORE=/store slotctl next 2>/tmp/slotctl.err); then
+			log "slotctl: $(tr '\n' ' ' < /tmp/slotctl.err)"
+			boot_slot "$slot"
+			# only reached when the hand-over failed
+			mount -o remount,rw /store 2>/dev/null
+			umount /newroot 2>/dev/null
+		else
+			log "slotctl: $(tr '\n' ' ' < /tmp/slotctl.err)"
+		fi
+	else
+		log "store present but this image has no slotctl; staying in rescue"
+	fi
+fi
+
+# --- Rescue environment: no store, or none that boots.
+log "rescue mode ($MODE)"
+
+# The panel shows noise, which says "userspace is up" without a framebuffer tool in the image. It is
+# volatile memory and nothing else is running to draw on it; by eye it tells a booted unit from a frozen
+# one.
+if [ -e /dev/fb0 ]; then
+	$BB dd if=/dev/urandom of=/dev/fb0 bs=1920 count=800 2>/dev/null \
+		&& log "fb0 painted (one page of noise): userspace is up" \
+		|| log "fb0 write refused"
+fi
+
+hostname techo5-x04g
+
+# Root shells: the UART (the design's primary console, TP30/TP29 at 921600)
+# and the USB serial gadget when it appears. Kernel messages share ttyS0 with
+# the shell; dmesg has everything when the interleave gets old.
+t5_usb_acm
+(
+	while true; do
+		[ -e /dev/ttyS0 ] || $BB mdev -s
+		[ -c /dev/ttyS0 ] && setsid sh -c 'exec sh -l < /dev/ttyS0 > /dev/ttyS0 2>&1'
+		sleep 5
+	done
+) &
+(
+	while true; do
+		[ -e /dev/ttyGS0 ] || $BB mdev -s
+		[ -e /dev/ttyGS0 ] && setsid sh -c 'exec sh -l < /dev/ttyGS0 > /dev/ttyGS0 2>&1'
+		sleep 2
+	done
+) &
+
+# --- Wi-Fi: the vendor WMT gen2 tree in /vendor, loaded in the order the unit's own init scripts load
+# them (init.wmt_drv.rc, then init.wlan_drv.rc; modinfo confirms the symbol dependencies).
+x04g_wifi_up() {
+	# The firmware loader asks where firmware_class.path points. The stock command line already says
+	# /vendor/firmware and the tree is in the image, so the sysfs write only makes sure of it.
+	if [ -w /sys/module/firmware_class/parameters/path ]; then
+		printf '%s' /vendor/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null
+	fi
+	local m
+	for m in wmt_drv wmt_chrdev_wifi wlan_drv_gen2; do
+		if ! $BB insmod /vendor/lib/modules/$m.ko 2>$(t5_tmp)/insmod-$m.err; then
+			log "wifi: insmod $m failed: $(cat $(t5_tmp)/insmod-$m.err 2>/dev/null)"
+			return 1
+		fi
+	done
+	local n=0
+	while [ $n -lt 20 ] && ! ip link show wlan0 >/dev/null 2>&1; do sleep 1; n=$((n+1)); done
+	ip link show wlan0 >/dev/null 2>&1 || { log "wifi: driver loaded but no wlan0"; return 1; }
+	ip link set lo up 2>/dev/null
+	t5_ipv6_private wlan0
+	n=0
+	while ! ip link set wlan0 up 2>$(t5_tmp)/ifup.err; do
+		n=$((n+1)); [ $n -ge 30 ] && { log "wifi: wlan0 would not come up: $(cat $(t5_tmp)/ifup.err 2>/dev/null)"; return 1; }
+		sleep 1
+	done
+	mkdir -p /run/wpa
+	# The credentials are the copy of Android's saved networks made on the unit from its own store
+	# (t5_wifi_conf, techo5-lib.sh). Nothing is typed and nothing leaves the device; the image carries no
+	# credentials.
+	t5_wifi_conf $LOGDIR/wpa_supplicant.conf
+	local conf=$LOGDIR/wpa_supplicant.conf
+	if ! pidof wpa_supplicant >/dev/null; then
+		wpa_supplicant -B -i wlan0 -c "$conf" -P /run/wpa.pid > $(t5_tmp)/wpa.log 2>&1
+	fi
+	if ! grep -q '^network={' "$conf" 2>/dev/null; then
+		log "wifi: no saved network to join; the supplicant is up for wpa_cli"
+		pidof udhcpc >/dev/null || udhcpc -i wlan0 -B -b -R -p /run/udhcpc.pid -s "${UDHCPC_SCRIPT:-/usr/share/udhcpc/default.script}" > $(t5_tmp)/udhcpc.log 2>&1
+		return 1
+	fi
+	n=0
+	while [ $n -lt ${WIFI_WAIT:-60} ]; do
+		wpa_cli -p /run/wpa -i wlan0 status 2>/dev/null | grep -q '^wpa_state=COMPLETED' && break
+		sleep 1; n=$((n+1))
+	done
+	if ! wpa_cli -p /run/wpa -i wlan0 status 2>/dev/null | grep -q '^wpa_state=COMPLETED'; then
+		log "wifi: not associated ($(wpa_cli -p /run/wpa -i wlan0 status 2>/dev/null | grep wpa_state))"
+		# The supplicant goes on joining; the lease client is started now so
+		# the join, when it comes, gets an address without waiting for the loop.
+		pidof udhcpc >/dev/null || udhcpc -i wlan0 -B -b -R -p /run/udhcpc.pid -s "${UDHCPC_SCRIPT:-/usr/share/udhcpc/default.script}" > $(t5_tmp)/udhcpc.log 2>&1
+		return 1
+	fi
+	if ! pidof udhcpc >/dev/null; then
+		udhcpc -i wlan0 -B -b -R -t 10 -p /run/udhcpc.pid -s "${UDHCPC_SCRIPT:-/usr/share/udhcpc/default.script}" > $(t5_tmp)/udhcpc.log 2>&1
+	fi
+	n=0
+	while [ $n -lt ${WIFI_LEASE_WAIT:-30} ]; do
+		IP=$(t5_ip)
+		[ -n "$IP" ] && break
+		sleep 1; n=$((n+1))
+	done
+	if [ -n "$IP" ]; then
+		log "wifi: $IP on wlan0"
+		return 0
+	fi
+	log "wifi: associated but no lease"
+	return 1
+}
+
+IP=
+x04g_wifi_up
+
+snapshot() {
+	{
+		echo "=== $(date) uptime $(cut -d' ' -f1 /proc/uptime) mode $MODE"
+		echo "--- dmesg tail"; dmesg | tail -60
+		echo "--- ip"; ip addr 2>&1
+		echo "--- mounts"; cat /proc/mounts
+		echo "--- mem"; head -3 /proc/meminfo
+	} > /tmp/snapshot 2>&1
+	cp /tmp/snapshot $LOGDIR/rescue.log 2>/dev/null
+	sync
+}
+
+# SSH and NTP, once there is an address. Called again from the wait loop: a
+# lease that arrives after the first bring-up gave up must still make the unit
+# reachable, or a slow DHCP server leaves it with nothing but the consoles.
+network_up() {
+	[ -e /tmp/network-up ] && return 0
+	[ -n "$IP" ] || return 1
+	: > /tmp/network-up
+	log "network: $IP"
+	# Keys only, even here: the key built into this image plus the ones on userdata. There are no
+	# password logins, since an empty root password would let in anyone on the network while a unit sits
+	# in rescue.
+	printf 'root:x:0:0:root:/root:/bin/sh\n' > /etc/passwd
+	printf 'root:*:0:0:99999:7:::\n' > /etc/shadow
+	mkdir -p /root/.ssh
+	[ -r /data/techo5-linux/state/ssh/authorized_keys ] && cat /data/techo5-linux/state/ssh/authorized_keys >> /root/.ssh/authorized_keys
+	chmod 700 /root /root/.ssh 2>/dev/null
+	chmod 600 /root/.ssh/authorized_keys 2>/dev/null
+	if [ -s /root/.ssh/authorized_keys ]; then
+		t5_dropbear $LOGDIR/dropbear -s
+	else
+		log "ssh: no key in the image or on userdata; the consoles are the way in"
+	fi
+	t5_ntp
+	touch /tmp/stay
+}
+network_up
+snapshot
+
+log "rescue ready; reboot in ${STAY_MINUTES} min unless /tmp/stay exists"
+
+i=0
+while true; do
+	sleep 30
+	i=$((i+1))
+	[ -e /tmp/network-up ] || { IP=$(t5_ip); network_up; }
+	snapshot
+	[ -e /tmp/stay ] && continue
+	if [ $((i*30)) -ge $((STAY_MINUTES*60)) ]; then
+		log "no network after ${STAY_MINUTES} min; rebooting"
+		sync
+		umount /store /data 2>/dev/null
+		$BB reboot -f
+	fi
+done

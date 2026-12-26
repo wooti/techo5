@@ -71,6 +71,15 @@ const (
 	holdGestures = false
 )
 
+func init() {
+	if layout.Board == "x04g" {
+		deviceName = "mtk-tpd"
+		Width, Height = 800, 480
+		rawFallbackW, rawFallbackH = Width, Height
+		reportsLandscape = true
+	}
+}
+
 // onBoard picks the value for this screen: both Show 5 generations, both Show 8 generations (and the
 // ThinkSmart View, whose screen is the Show 8's size), or the Skylight.
 func onBoard[T any](show5, show8, skylight T) T {

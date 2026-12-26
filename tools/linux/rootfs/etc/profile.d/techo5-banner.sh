@@ -13,7 +13,11 @@ t5_banner() {
 	[ -n "$model" ] || model=$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^lcm=.*_\(checkers\|cronos\|crown\|rook\|biscuit\|radar\)_.*/\1/p' | head -n 1)
 	[ -n "$model" ] || model=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
 	[ -n "$model" ] || model=$(sed -n 's/^Hardware[[:space:]]*: *//p' /proc/cpuinfo 2>/dev/null | head -n 1)
-	name=$(cat /data/misc/techo5/name /data/misc/echolocal/name 2>/dev/null | head -n 1)
+	if [ "$model" = x04g ]; then
+		name=$(head -n 1 /data/techo5-linux/state/name 2>/dev/null)
+	else
+		name=$(cat /data/misc/techo5/name /data/misc/echolocal/name 2>/dev/null | head -n 1)
+	fi
 	[ -n "$name" ] || name=$(hostname)
 	# Set from Home Assistant: no control characters reach the terminal (an escape sequence in a name).
 	name=$(printf %s "$name" | tr -d '\000-\037\177')

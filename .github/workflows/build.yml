@@ -103,6 +103,7 @@ jobs:
           # The panel is built on the Show's code, so a change on main that breaks it shows here, not
           # only when a panel tag is pushed.
           go test -tags panel ./...
+          go test -tags x04g ./...
           # The deck agent's Windows and macOS code doesn't build here otherwise.
           GOOS=windows go vet ./cmd/techo5-deck
           GOOS=darwin go vet ./cmd/techo5-deck
@@ -112,7 +113,7 @@ jobs:
       - name: Installer rehearsals
         if: ${{ github.event_name == 'workflow_dispatch' }} # on a tag, as Test above
         working-directory: tools
-        run: python3 -m unittest test_install_show test_install_athena test_install_skylight test_install_thinksmart test_thinksmart_firmware test_lk2nd_ab
+        run: python3 -m unittest test_install_show test_install_athena test_install_skylight test_install_thinksmart test_thinksmart_firmware test_lk2nd_ab test_install_x04g
 
       - name: Build
         working-directory: echod

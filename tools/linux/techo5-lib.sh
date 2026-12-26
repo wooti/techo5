@@ -1242,6 +1242,20 @@ t5_bt_up() {
 	t5_bt_stack "$logdir"
 }
 
+# t5_bt_raw <module>: the vendor Bluetooth driver alone, for a kernel with no Bluetooth core (the x04g's,
+# BT_RAW_MODULE in device.conf). It makes /dev/stpbt, which the daemon's raw HCI radio drives itself:
+# there is no hci0 and no BlueZ behind it, so nothing here bridges it. It needs the Wi-Fi's WMT daemons
+# running first, which they are by the time boot.sh gets here.
+t5_bt_raw() {
+	mod=$1
+	[ -e /dev/stpbt ] && return 0
+	[ -e "$mod" ] || { log "bt: driver not found at $mod"; return 1; }
+	insmod "$mod" 2>$(t5_tmp)/insmod-bt.err || { log "bt: insmod failed: $(cat $(t5_tmp)/insmod-bt.err)"; return 1; }
+	n=0; while [ $n -lt 10 ] && [ ! -e /dev/stpbt ]; do sleep 1; n=$((n+1)); done
+	[ -e /dev/stpbt ] || { log "bt: driver loaded but no /dev/stpbt"; return 1; }
+	log "bt: /dev/stpbt from $(basename "$mod")"
+}
+
 # The kernel's own Bluetooth stack as modules (BT_STACK=modules, device.conf: sparrow), for a stock kernel
 # built without one: bluetooth.ko, hci_vhci.ko and rfcomm.ko from the root filesystem's module tree, built
 # for that kernel (tools/linux/sparrow/build-bt-modules.sh). As in t5_bt_modules, nothing loads until wlan0
