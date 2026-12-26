@@ -55,6 +55,13 @@ FILES = [
 ]
 
 
+# Where a generic system image (LineageOS 20) in place of the stock system keeps the runtime APEX.
+ALTERNATES = {
+    '/system/apex/com.android.runtime.release/': '/system/system_ext/apex/com.android.runtime/',
+    '/system/lib/vndk-29/': '/system/system_ext/apex/com.android.vndk.v29/lib/',
+}
+
+
 class Bad(Exception):
     pass
 
@@ -237,7 +244,16 @@ def main():
                 if vol not in fs:
                     fs[vol] = Ext4(Volume(f, vols[vol]))
                 try:
-                    mode, data = fs[vol].read_file(fs[vol].lookup(src))
+                    try:
+                        ino = fs[vol].lookup(src)
+                    except FileNotFoundError:
+                        other = next((new + src[len(old):] for old, new in ALTERNATES.items()
+                                      if src.startswith(old)), None)
+                        if other is None:
+                            raise
+                        ino = fs[vol].lookup(other)
+                        print('note: %s taken from %s' % (src, other), file=sys.stderr)
+                    mode, data = fs[vol].read_file(ino)
                 except FileNotFoundError:
                     raise Bad('%s is not in the %s volume: is this the Mi Smart Clock\'s own image?' % (src, vol))
                 if mode & 0xF000 != 0x8000 or not data:
