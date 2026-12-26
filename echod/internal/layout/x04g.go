@@ -20,13 +20,20 @@ func init() {
 
 // These six-byte records are the factory address and its mirror. Match the
 // check in tools/linux/x04g-wifi-bringup.sh so network and API identities agree.
+// A blank (all-zero) first record, as an NVRAM wipe leaves it, falls back to the mirror.
 func x04gFactoryMAC(read func(string, int64) ([6]byte, error)) (string, bool) {
 	mac, err := read("/dev/mmcblk0p2", 131206)
-	if err != nil || mac == [6]byte{} || mac[0]&1 != 0 {
+	if err != nil {
 		return "", false
 	}
 	mirror, err := read("/dev/mmcblk0p20", 208900)
-	if err != nil || mac != mirror {
+	if err != nil {
+		return "", false
+	}
+	if mac == [6]byte{} {
+		mac = mirror
+	}
+	if mac != mirror || mac == [6]byte{} || mac[0]&1 != 0 {
 		return "", false
 	}
 	return net.HardwareAddr(mac[:]).String(), true

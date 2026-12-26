@@ -89,6 +89,8 @@ x04g_set_factory_mac() {
     local mac mirror address
     mac=$(x04g_read_factory_mac /dev/mmcblk0p2 131206)
     mirror=$(x04g_read_factory_mac /dev/mmcblk0p20 208900)
+    # A blank first record, as an NVRAM wipe leaves it: the mirror is the address.
+    [ "$mac" != 000000000000 ] || mac=$mirror
     case "$mac" in
         000000000000|?[13579bdf]*|*[!0-9a-f]*)
             log "invalid factory Wi-Fi address"; return 1 ;;

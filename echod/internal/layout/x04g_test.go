@@ -20,6 +20,10 @@ func TestX04GFactoryMACChecksBothRecords(t *testing.T) {
 		{"different", addr, [6]byte{0x02, 1}, nil, false},
 		{"missing", addr, addr, errors.New("missing mirror"), false},
 		{"zero", [6]byte{}, [6]byte{}, nil, false},
+		{"blank primary", [6]byte{}, addr, nil, true},
+		{"blank primary, missing mirror", [6]byte{}, addr, errors.New("missing mirror"), false},
+		{"blank primary, multicast mirror", [6]byte{}, [6]byte{0x01, 2}, nil, false},
+		{"blank mirror", addr, [6]byte{}, nil, false},
 		{"multicast", [6]byte{0x01, 2}, [6]byte{0x01, 2}, nil, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
