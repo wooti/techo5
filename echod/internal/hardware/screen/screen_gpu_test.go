@@ -373,6 +373,9 @@ func TestGPUFrameAheadFails(t *testing.T) {
 // SetTint on the display loop racing with SuspendForVideo / ResumeFromVideo on another goroutine
 // must neither data-race nor nil-dereference d.gpu.
 func TestSetTintConcurrentWithVideoResume(t *testing.T) {
+	if halfTurn {
+		t.Skip("the GPU never draws a panel mounted half a turn round")
+	}
 	d, _ := gpuDevice(t, gputest.Config{Panel: "4x8"})
 	oldGrant, oldRestore := grantNode, restoreNode
 	grantNode = func(string, uint32) (savedNode, bool) { return savedNode{}, false }

@@ -33,6 +33,9 @@ func TestShowBoardFromTheMainlineTree(t *testing.T) {
 // checkers on 6.18 has no /proc/idme either; on 4.9 it has, and the eMMC is not read. ShowMainline is
 // either Show 5 on a mainline kernel, and nothing else.
 func TestCheckersMainline(t *testing.T) {
+	if X04G() {
+		t.Skip("the Mi Smart Clock has no idme: x04g.go answers for it")
+	}
 	img := filepath.Join(t.TempDir(), "boot1")
 	if err := os.WriteFile(img, fakeIdme("serial", "TESTSERIAL0001"), 0o644); err != nil {
 		t.Fatal(err)
