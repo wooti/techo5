@@ -17,6 +17,9 @@ import (
 // and store readiness requires the store directory's parent to exist as a real
 // directory rather than the Dot .techo5-store marker.
 func TestOfferableAndRunNeedShowStoreParent(t *testing.T) {
+	if layout.X04G() {
+		t.Skip("the Mi Smart Clock keeps its state elsewhere, and has no Amazon wake engine")
+	}
 	if vendorwake.StoreDir != layout.StateDir {
 		t.Fatalf("vendorwake.StoreDir = %q, want layout.StateDir %q", vendorwake.StoreDir, layout.StateDir)
 	}
