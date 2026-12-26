@@ -22,7 +22,7 @@ private: they hold the clock's identity, your data, and Xiaomi's and MediaTek's 
 Get the code once, into a short path (long ones fail on Windows):
 
 ```powershell
-git clone -b mi-clock https://github.com/wooti/techo5.git C:\techo5
+git clone https://github.com/wooti/techo5.git C:\techo5
 ```
 
 All commands below run in `C:\techo5`. They use `C:\clocks\kitchen` as the clock's backup folder: pick a new
@@ -111,26 +111,40 @@ python tools\install-x04g.py --backup C:\clocks\kitchen --boot bin\kitchen\techo
 
 ## Newer TECHO5 code
 
-The clock's support is a set of commits on the `mi-clock` branch, on top of a TECHO5 release. Updating merges
-a newer release into it, rebuilds, and flashes. Wi-Fi, settings and the Home Assistant link are kept, because
-they live in a part of the storage that is not written.
+This fork's `main` is the original project's code plus the clock's support. Updating merges newer code from
+the original project into it, rebuilds, and flashes. Wi-Fi, settings and the Home Assistant link are kept,
+because they live in a part of the storage that is not written.
 
-**1. Merge the release.** Once, to know where the original project is:
+**1. Merge the newer code.** Once in each copy of this repository, to know where the original project is
+(`git remote -v` shows whether `upstream` is there already):
 
 ```powershell
 git remote add upstream https://github.com/HuskerMinion/techo5.git
 ```
 
-Then, each time, pick a release from the
-[releases page](https://github.com/HuskerMinion/techo5/releases) (the plain `v1.x` ones, not `dot-` or `spot-`):
+Then, each time:
+
+```powershell
+git switch main
+```
+
+```powershell
+git pull
+```
 
 ```powershell
 git fetch upstream --tags
 ```
 
+The latest [release](https://github.com/HuskerMinion/techo5/releases) is the safer choice (the plain `v1.x` ones,
+not `dot-` or `spot-`):
+
 ```powershell
 git merge v1.X.Y
 ```
+
+Or take everything, released or not, with `git merge upstream/main`. If it says `Already up to date`, this
+fork has that code already.
 
 **2. Resolve conflicts, if there are any.** They happen where the original project and the clock's support
 changed the same lines. Nearly always **both sides are needed**: the clock's part mentions `x04g`, `X04G` or
