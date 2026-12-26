@@ -1,5 +1,7 @@
 # Installing TECHO5 on a Xiaomi Mi Smart Clock (X04G)
 
+**On Windows**, and for a clock that runs LineageOS, follow [x04g-windows.md](x04g-windows.md) instead. It also covers updating.
+
 This guide is for the international Xiaomi Mi Smart Clock whose bootloader reports `mico_x04g`. It does
 not apply to the LX04 or to a clock with an unknown partition layout. TECHO5 keeps the clock's own kernel
 and replaces Android with an Alpine Linux system. It has been installed on one clock whose bootloader was
